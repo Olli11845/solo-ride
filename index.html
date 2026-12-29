@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solo Ride</title>
+<style>
+body{margin:0;background:#10151c;color:#eef;font:16px system-ui,sans-serif;padding:12px;max-width:600px;margin:auto}
+h1{font-size:20px;margin:4px 0 10px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.t{background:#1b2430;border-radius:10px;padding:8px 12px}
+.t small{color:#8fa0b5}.t b{display:block;font-size:30px;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:140px;background:#1b2430;border-radius:10px;margin:8px 0}
+button,select,input{font:inherit;border:0;border-radius:10px;padding:12px;background:#2a3748;color:#fff;width:100%;box-sizing:border-box}
+button.p{background:#f26b21;font-weight:700}
+.r{display:flex;gap:8px;margin:8px 0;align-items:center}
+.gear{font-size:28px;padding:20px}
+label{font-size:13px;color:#8fa0b5;flex:1}
+#msg{color:#ffc46b;min-height:1.4em;font-size:14px}
+</style></head><body>
+<h1>Solo Ride</h1>
+<div class="r"><label>Fahrer kg<input id="kg" type="number" value="80"></label>
+<label>Gegner Watt<input id="pw" type="number" value="150"></label>
+<label>Strecke<select id="course"><option value="0">Flach 10 km</option><option value="1" selected>Hügel 15 km</option><option value="2">Berg 8 km</option></select></label></div>
+<div class="r"><button id="con" class="p">Trainer verbinden</button><button id="demo">Demo</button></div>
+<div id="msg"></div>
+<div class="g">
+<div class="t"><small>Watt</small><b id="w">0</b></div>
+<div class="t"><small>Trittfrequenz</small><b id="c">0</b></div>
+<div class="t"><small>km/h (berechnet)</small><b id="v">0.0</b></div>
+<div class="t"><small>Steigung %</small><b id="s">0.0</b></div>
+<div class="t"><small>km</small><b id="d">0.00</b></div>
+<div class="t"><small>Zeit</small><b id="z">0:00</b></div>
+<div class="t"><small>Gang</small><b id="gn">12</b></div>
+<div class="t"><small>Vorsprung m</small><b id="gap">0</b></div>
+</div>
+<canvas id="cv" width="600" height="140"></canvas>
+<div class="r"><button class="gear" id="down">− leichter</button><button class="gear" id="up">+ schwerer</button></div>
+<div class="r"><button id="pause">Start / Pause</button><button id="save">Fahrt speichern (TCX)</button></div>
+<script>
+const $=id=>document.getElementById(id);
+// [Länge m, Steigung %]
+const courses=[
+ [[10000,0]],
+ [[2000,0],[1500,3],[1000,-2],[2000,1],[1000,5],[1500,-3],[2000,0],[1000,4],[1000,-2],[2000,0]],
+ [[1000,0],[2000,3],[1500,5],[1000,2],[2000,6],[500,0]]];
+let power=0,cad=0,speed=0,dist=0,time=0,ghost=0,gear=12,running=false,demo=false,cp=null,busy=false,log=[];
+const course=()=>courses[+$('course').value];
+const total=()=>course().reduce((a,s)=>a+s[0],0);
+function grade(x){for(const[l,g]of course()){if(x<l)return g;x-=l}return 0}
+// Physik: aus Leistung und Steigung die neue Geschwindigkeit
+function step(v,p,g,dt){
+ const m=(+$('kg').value||80)+9, vv=Math.max(v,1);
+ const res=m*9.81*(g/100+0.004)+0.5*1.2*0.32*v*v;
+ return Math.max(0,Math.min(25,v+(p*0.97/vv-res)/m*dt));
+}
+let gv=0;
+function tick(){
+ if(!running){draw();return}
+ if(demo){power=Math.round(160+30*Math.sin(time/9));cad=85}
+ const g=grade(dist);
+ speed=step(speed,power,g,0.5); gv=step(gv,+$('pw').value||0,grade(ghost),0.5);
+ dist+=speed*0.5; ghost+=gv*0.5; time+=0.5;
+ if(time%1===0)log.push({t:new Date(),d:dist,v:speed,p:power,c:cad});
+ if(dist>=total()){running=false;$('msg').textContent='Ziel! '+(dist>=ghost?'Gegner geschlagen.':'Der Gegner war schneller.')}
+ draw();
+}
+function draw(){
+ $('w').textContent=power;$('c').textContent=Math.round(cad);
+ $('v').textContent=(speed*3.6).toFixed(1);$('s').textContent=grade(dist).toFixed(1);
+ $('d').textContent=(dist/1000).toFixed(2);
+ $('z').textContent=Math.floor(time/60)+':'+String(Math.floor(time%60)).padStart(2,'0');
+ $('gn').textContent=gear;$('gap').textContent=Math.round(dist-ghost);
+ const x=$('cv').getContext('2d'),T=total();x.clearRect(0,0,600,140);
+ const pts=[];let h=0,a=0;pts.push([0,0]);
+ for(const[l,g]of course()){a+=l;h+=l*g/100;pts.push([a,h])}
+ const hs=pts.map(p=>p[1]),lo=Math.min(...hs),hi=Math.max(...hs,lo+50);
+ const Y=v=>125-(v-lo)/(hi-lo)*100, H=d=>{for(let i=1;i<pts.length;i++){const[a0,h0]=pts[i-1],[a1,h1]=pts[i];if(d<=a1)return h0+(h1-h0)*(d-a0)/(a1-a0)}return pts.at(-1)[1]};
+ x.strokeStyle='#8fa0b5';x.lineWidth=3;x.beginPath();pts.forEach(([d,v],i)=>x[i?'lineTo':'moveTo'](d/T*590+5,Y(v)));x.stroke();
+ for(const[d,col]of[[ghost,'#4da3ff'],[dist,'#f26b21']]){const q=Math.min(d,T);x.fillStyle=col;x.beginPath();x.arc(q/T*590+5,Y(H(q)),7,0,7);x.fill()}
+}
+// Widerstand: Streckensteigung plus virtueller Gang
+async function sendSim(){
+ if(!cp||busy)return;busy=true;
+ const g=Math.max(-8,Math.min(12,(running?grade(dist):0)+(gear-12)*0.8));
+ const b=new DataView(new ArrayBuffer(7));
+ b.setUint8(0,0x11);b.setInt16(1,0,true);b.setInt16(3,Math.round(g*100),true);b.setUint8(5,40);b.setUint8(6,51);
+ try{await cp.writeValueWithResponse(b.buffer)}catch(e){$('msg').textContent='Widerstand nicht gesetzt: '+e.message}
+ busy=false;
+}
+// FTMS Indoor Bike Data
+function onData(e){
+ const d=e.target.value,f=d.getUint16(0,true);let i=2;
+ if(!(f&1))i+=2; if(f&2)i+=2;
+ if(f&4){cad=d.getUint16(i,true)/2;i+=2} if(f&8)i+=2;
+ if(f&16)i+=3; if(f&32)i+=2;
+ if(f&64){power=Math.max(0,d.getInt16(i,true));i+=2}
+}
+$('con').onclick=async()=>{
+ if(!navigator.bluetooth){$('msg').textContent='Dieser Browser kann kein Bluetooth. Android: Chrome über https. iPhone: Browser "Bluefy".';return}
+ try{
+  const dev=await navigator.bluetooth.requestDevice({filters:[{services:[0x1826]}]});
+  const srv=await (await dev.gatt.connect()).getPrimaryService(0x1826);
+  const data=await srv.getCharacteristic(0x2AD2);
+  data.addEventListener('characteristicvaluechanged',onData);await data.startNotifications();
+  const c=await srv.getCharacteristic(0x2AD9);await c.startNotifications();
+  await c.writeValueWithResponse(new Uint8Array([0]));cp=c;demo=false;
+  $('msg').textContent='Verbunden mit '+dev.name+'. Start drücken.';
+  dev.addEventListener('gattserverdisconnected',()=>{cp=null;running=false;power=cad=0;$('msg').textContent='Verbindung getrennt.'});
+ }catch(e){$('msg').textContent='Verbindung fehlgeschlagen: '+e.message}
+};
+$('demo').onclick=()=>{demo=true;running=true;$('msg').textContent='Demo läuft mit erfundenen Werten.'};
+$('pause').onclick=()=>{running=!running;navigator.wakeLock?.request('screen').catch(()=>{})};
+$('up').onclick=()=>{gear=Math.min(24,gear+1);draw();sendSim()};
+$('down').onclick=()=>{gear=Math.max(1,gear-1);draw();sendSim()};
+$('course').onchange=()=>{dist=ghost=time=speed=gv=0;running=false;log=[];draw()};
+$('kg').value=localStorage.kg||80;$('kg').onchange=()=>localStorage.kg=$('kg').value;
+$('save').onclick=()=>{
+ if(!log.length){$('msg').textContent='Noch keine Daten.';return}
+ const pts=log.map(p=>`<Trackpoint><Time>${p.t.toISOString()}</Time><DistanceMeters>${p.d.toFixed(1)}</DistanceMeters><Cadence>${Math.min(254,Math.round(p.c))}</Cadence><Extensions><TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Speed>${p.v.toFixed(2)}</Speed><Watts>${p.p}</Watts></TPX></Extensions></Trackpoint>`).join('');
+ const s=log[0].t.toISOString();
+ const xml=`<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>${s}</Id><Lap StartTime="${s}"><TotalTimeSeconds>${log.length}</TotalTimeSeconds><DistanceMeters>${log.at(-1).d.toFixed(1)}</DistanceMeters><Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${pts}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml]));a.download='ride-'+s.slice(0,10)+'.tcx';a.click();
+};
+setInterval(tick,500);setInterval(sendSim,1000);draw();
+</script></body></html>
