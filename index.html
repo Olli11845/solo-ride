@@ -2,6 +2,8 @@
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Solo Ride</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><meta name="theme-color" content="#10151c">
 <style>
 body{margin:0;background:#10151c;color:#eef;font:16px system-ui,sans-serif;padding:12px;max-width:600px;margin:auto}
 h1{font-size:20px;margin:4px 0 10px}
@@ -15,8 +17,40 @@ button.p{background:#f26b21;font-weight:700}
 .gear{font-size:28px;padding:20px}
 label{font-size:13px;color:#8fa0b5;flex:1}
 #msg{color:#ffc46b;min-height:1.4em;font-size:14px}
+.adj{display:grid;grid-template-columns:72px 1fr 72px;gap:8px;margin:8px 0}
+.adj button{font-size:34px;padding:0}
+.adj .t{text-align:center}.adj small{display:block}
+[hidden]{display:none!important}
+#sum{position:fixed;inset:0;background:#10151c;overflow:auto;padding:12px}
+#sum>div{max-width:600px;margin:auto}
+#sum table{width:100%;border-collapse:collapse;font-size:14px}
+#sum td,#sum th{text-align:right;padding:6px 4px;border-bottom:1px solid #2a3748}
+#sum td:first-child,#sum th:first-child{text-align:left}
+#only{display:none}
+.ride h1,.ride #set,.ride #idle{display:none}
+.ride.showset #set{display:block}
+.ride #only{display:block}
+.ride #grid{grid-template-columns:repeat(6,1fr)}
+.ride #grid .t{grid-column:span 2;padding:4px 8px}
+.ride #grid .t b{font-size:24px}
+.ride #grid .t.big{grid-column:span 3}
+.ride #grid .t.big b{font-size:60px;line-height:1.1}
+.ride #grid .t.wide{grid-column:span 6;text-align:center}
+.ride #grid .t.x{display:none}
+.ride #soll{font-size:38px;white-space:nowrap}
+body:not(.ride) .adj,body:not(.ride) #grid,body:not(.ride) canvas{display:none}
+.ride canvas{height:70px}
+@media (orientation:landscape) and (max-height:600px){
+.ride{max-width:none}
+.ride #grid{grid-template-columns:repeat(12,1fr)}
+.ride #grid .t.big,.ride #grid .t.wide{grid-column:span 4}
+.ride #grid .t{grid-column:span 3}
+.ride #grid .t.big b{font-size:64px}
+.ride .adj{margin:0 0 6px}.ride #soll{font-size:36px}
+.ride canvas{display:none}}
 </style></head><body>
 <h1>Solo Ride</h1>
+<div id="set">
 <div class="r"><label>Fahrer kg<input id="kg" type="number" value="80"></label>
 <label>Gegner Watt<input id="pw" type="number" value="150"></label>
 <label>Strecke<select id="course"><option value="0">Flach 10 km</option><option value="1" selected>Hügel 15 km</option><option value="2">Berg 8 km</option></select></label></div>
@@ -29,28 +63,31 @@ label{font-size:13px;color:#8fa0b5;flex:1}
 <div id="pf" class="g" style="margin:8px 0"></div>
 <div class="r"><label>Timer Minuten (leer = aus)<input id="min" type="number" inputmode="numeric"></label>
 <button id="snd" style="flex:1;align-self:flex-end">Ton testen</button></div>
-<div class="r"><button id="tgo">Timer Start</button></div>
 <div class="r"><button id="hrcon">Puls verbinden</button></div>
 <div class="r"><button id="con" class="p">Trainer verbinden</button><button id="demo">Demo</button></div>
+</div>
 <div id="msg"></div>
-<div class="t" style="margin:8px 0"><small id="blk">Vorgabe</small><b id="soll">–</b></div>
-<div class="g">
-<div class="t"><small>Watt</small><b id="w">0</b></div>
-<div class="t" id="hrbox"><small>Puls</small><b id="hr">–</b></div>
-<div class="t"><small>Trittfrequenz</small><b id="c">0</b></div>
-<div class="t"><small>km/h (berechnet)</small><b id="v">0.0</b></div>
-<div class="t"><small>Steigung %</small><b id="s">0.0</b></div>
+<div class="adj"><button id="down">−</button><div class="t"><small id="blk">Vorgabe</small><b id="soll">–</b><small id="what"></small></div><button id="up">+</button></div>
+<div class="g" id="grid">
+<div class="t big"><small>Watt</small><b id="w">0</b></div>
+<div class="t big" id="hrbox"><small>Puls</small><b id="hr">–</b></div>
+<div class="t wide"><small>Zeit</small><b id="z" style="font-size:44px">0:00</b></div>
+<div class="t x"><small>Trittfrequenz</small><b id="c">0</b></div>
+<div class="t x"><small>km/h (berechnet)</small><b id="v">0.0</b></div>
+<div class="t x"><small>Steigung %</small><b id="s">0.0</b></div>
 <div class="t"><small>km</small><b id="d">0.00</b></div>
-<div class="t"><small>Zeit</small><b id="z">0:00</b></div>
 <div class="t"><small>Restzeit</small><b id="rest">–</b></div>
 <div class="t"><small>kcal (ca.)</small><b id="kcal">0</b></div>
-<div class="t"><small>Gang</small><b id="gn">12</b></div>
+<div class="t x"><small>Gang</small><b id="gn">12</b></div>
 <div class="t"><small>Vorsprung m</small><b id="gap">0</b></div>
 </div>
 <canvas id="cv" width="600" height="140"></canvas>
-<div class="r"><button class="gear" id="down">− leichter</button><button class="gear" id="up">+ schwerer</button></div>
-<div class="r"><button id="pause">Start / Pause</button><button id="save">Fahrt speichern (TCX)</button></div>
-<div class="r"><button id="neu">Neue Fahrt (Werte löschen)</button></div>
+<div class="r"><button id="pause" class="p">Start</button><button id="end">Fahrt beenden</button></div>
+<div class="r"><button id="tgo">Timer Start</button><button id="skip">Block überspringen</button></div>
+<div id="only"><div class="r"><button id="opts">Einstellungen</button></div></div>
+<div id="idle"><div class="r"><button id="hist">Verlauf</button><button id="save">TCX speichern</button></div>
+<div class="r"><button id="neu">Neue Fahrt (Werte löschen)</button></div></div>
+<div id="sum" hidden><div></div></div>
 <script>
 const $=id=>document.getElementById(id);
 // [Länge m, Steigung %]
@@ -68,7 +105,7 @@ function step(v,p,g,dt){
  const res=m*9.81*(g/100+0.004)+0.5*1.2*0.32*v*v;
  return Math.max(0,Math.min(25,v+(p*0.97/vv-res)/m*dt));
 }
-let gv=0,base=0; // base: km-Stand, an dem die aktuelle Strecke begonnen hat
+let done=false,progAdj=0,gv=0,base=0; // base: km-Stand, an dem die aktuelle Strecke begonnen hat
 // Töne: AudioContext darf erst nach einem Antippen starten
 let ac=null,off=0,grace=40;
 // Timer läuft nach Uhrzeit und unabhängig von der Fahrt
@@ -97,8 +134,8 @@ function blocks(){
 function block(){
  const b=blocks();if(!b.length)return null;
  let t=time-progStart;
- for(let i=0;i<b.length;i++){if(t<b[i][1])return{i,n:b[i][0],w:b[i][2],rest:b[i][1]-t,next:b[i+1]};t-=b[i][1]}
- return{i:b.length,n:'Programm fertig',w:b.at(-1)[2],rest:0};
+ for(let i=0;i<b.length;i++){if(t<b[i][1])return{i,n:b[i][0],w:Math.max(30,b[i][2]+progAdj),rest:b[i][1]-t,next:b[i+1]};t-=b[i][1]}
+ return{i:b.length,n:'Programm fertig',w:Math.max(30,b.at(-1)[2]+progAdj),rest:0};
 }
 // Vorgabe: Programm vor Zielpuls vor Zielwatt
 function target(){
@@ -132,7 +169,7 @@ function announce(){
   if(k.i!==lastBlock){lastBlock=k.i;grace=40;off=0;const m=Math.floor(k.rest/60),sec=Math.round(k.rest%60);
    const txt=k.rest?`${k.n}. ${k.w} Watt, ${m?m+(m===1?' Minute ':' Minuten '):''}${sec?sec+' Sekunden':''}`:'Programm fertig. Locker weiterfahren.';
    $('msg').textContent=txt;say(txt);beep(660,2)}
-  else if(k.next&&k.rest===10&&val(2)>=1)say(`In 10 Sekunden ${k.next[2]} Watt`);
+  else if(k.next&&k.rest===10&&val(2)>=1)say(`In 10 Sekunden ${Math.max(30,k.next[2]+progAdj)} Watt`);
  }
  if(every&&time%every===0)say(`${time/60} Minuten. ${power} Watt.${hr?' Puls '+hr+'.':''} ${(dist/1000).toFixed(1).replace('.',',')} Kilometer.`);
 }
@@ -145,8 +182,8 @@ function watch(){
  if(off>=10&&(off-10)%10===0){const low=power<t;beep(low?440:990,low?2:3);$('msg').textContent=low?'Zu wenig Watt: gleichmäßig weitertreten.':'Zu viel Watt: ruhiger treten.'}
 }
 const kcal=()=>Math.round(log.reduce((a,p)=>a+p.p,0)/1000);
-function store(){try{localStorage.ride=JSON.stringify({dist,time,ghost,gv,base,progStart,hrW,prog:$('prog').value,course:$('course').value,log})}catch(e){}}
-function reset(){dist=ghost=time=speed=gv=0;base=0;running=false;log=[];off=0;progStart=0;lastBlock=-1;hrW=0;hrWait=0;delete localStorage.ride;draw()}
+function store(){try{localStorage.ride=JSON.stringify({dist,time,ghost,gv,base,done,progAdj,progStart,hrW,prog:$('prog').value,course:$('course').value,log})}catch(e){}}
+function reset(){dist=ghost=time=speed=gv=0;base=0;running=false;log=[];off=0;progStart=0;lastBlock=-1;hrW=0;hrWait=0;done=false;progAdj=0;demo=false;power=cad=0;delete localStorage.ride;draw()}
 let seen=0,lock=null;
 const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)store();else if(running||tEnd)awake()});
@@ -176,7 +213,11 @@ function draw(){
  $('w').parentElement.style.background=running&&off>=10?'#a8261b':'';
  $('kcal').textContent=kcal();
  const k=block(),soll=target();
- $('soll').textContent=soll?soll+' Watt':'Strecke';
+ $('soll').textContent=soll?soll+' Watt':'Gang '+gear;
+ $('what').textContent=k?'± 5 Watt':+$('zp').value?'± 2 Zielpuls':+$('erg').value?'± 5 Watt':'± Gang';
+ $('pause').textContent=running?'Pause':time&&!done?'Weiter':'Start';
+ $('end').hidden=!log.length||done;
+ $('skip').hidden=!k||!k.rest;
  $('blk').textContent=k?k.n+(k.rest?' · noch '+Math.floor(k.rest/60)+':'+String(Math.floor(k.rest%60)).padStart(2,'0'):''):+$('zp').value?'Vorgabe (Zielpuls '+$('zp').value+')':'Vorgabe';
  $('w').textContent=power;$('c').textContent=Math.round(cad);
  $('v').textContent=(speed*3.6).toFixed(1);$('s').textContent=grade(dist-base).toFixed(1);
@@ -237,14 +278,62 @@ $('hrcon').onclick=async()=>{
  }catch(e){$('msg').textContent='Puls nicht verbunden: '+e.message}
 };
 for(const k of['erg','max']){$(k).value=localStorage[k]||'';$(k).onchange=()=>{grace=40;off=0;localStorage[k]=$(k).value;draw()}}
-$('demo').onclick=()=>{audio();demo=true;running=true;$('msg').textContent='Demo läuft mit erfundenen Werten.'};
+$('demo').onclick=()=>{audio();if(done)reset();demo=true;running=true;view(true);$('msg').textContent='Demo läuft mit erfundenen Werten.'};
 $('snd').onclick=()=>{audio();beep(660,2)};
 $('min').value=localStorage.min||'';$('min').onchange=()=>{localStorage.min=$('min').value;tEnd=0;tLeft=$('min').value*60000;draw()};
 tLeft=$('min').value*60000;
 $('tgo').onclick=()=>{audio();if(tEnd){tLeft=timerLeft();tEnd=0}else{const ms=tLeft||$('min').value*60000;if(!ms){$('msg').textContent='Erst Timer Minuten eintragen.';return}tEnd=Date.now()+ms;awake()}draw()};
-$('pause').onclick=()=>{audio();running=!running;say(running?'Los geht es':'Pause');if(running&&dist-base>=total()){base=dist;ghost=dist}grace=40;off=0;if(running)awake();else store()};
-$('up').onclick=()=>{gear=Math.min(24,gear+1);draw();sendSim()};
-$('down').onclick=()=>{gear=Math.max(1,gear-1);draw();sendSim()};
+$('pause').onclick=()=>{audio();if(done)reset();running=!running;say(running?'Los geht es':'Pause');grace=40;off=0;
+ if(running){if(dist-base>=total()){base=dist;ghost=dist}view(true);awake()}else store();draw()};
+function view(on){document.body.classList.toggle('ride',on);document.body.classList.remove('showset');if(on)scrollTo(0,0)}
+function adjust(d){
+ const save=(id,v)=>{$(id).value=v;localStorage[id]=v};
+ if(block())progAdj+=5*d;
+ else if(+$('zp').value)save('zp',+$('zp').value+2*d);
+ else if(+$('erg').value)save('erg',Math.max(30,+$('erg').value+5*d));
+ else gear=Math.max(1,Math.min(24,gear+d));
+ grace=40;off=0;draw();sendSim();
+}
+$('up').onclick=()=>adjust(1);$('down').onclick=()=>adjust(-1);
+$('skip').onclick=()=>{const k=block();if(k&&k.rest){progStart-=k.rest;draw();if(!running)store()}};
+$('opts').onclick=()=>{document.body.classList.toggle('showset');scrollTo(0,0)};
+
+// Auswertung und Verlauf (bleiben nur im Speicher dieses Browsers)
+const mean=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+const dur=n=>(n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n/60)%60).padStart(2,'0'):Math.floor(n/60))+':'+String(n%60).padStart(2,'0');
+const com=(x,n)=>x.toFixed(n).replace('.',',');
+function stats(){
+ const h=log.map(p=>p.h).filter(x=>x>0),lim=+$('max').value;
+ // Watt je Pulsschlag ohne die ersten 5 Minuten, erst ab 10 Minuten Fahrzeit
+ const part=log.length>=600?log.slice(300).filter(p=>p.h>0):[];
+ return{date:log[0].t.toISOString(),s:log.length,km:log.at(-1).d/1000,w:mean(log.map(p=>p.p)),wmax:Math.max(...log.map(p=>p.p)),
+  h:mean(h),hmax:h.length?Math.max(...h):0,kcal:kcal(),lim,over:lim?h.filter(x=>x>lim).length:0,
+  eff:part.length?mean(part.map(p=>p.p))/mean(part.map(p=>p.h)):0};
+}
+const history_=()=>{try{return JSON.parse(localStorage.hist||'[]')}catch(e){return[]}};
+function panel(html){$('sum').firstElementChild.innerHTML=html+'<div class="r"><button id="close" class="p">Schließen</button></div>';$('sum').hidden=false;$('sum').scrollTop=0;$('close').onclick=()=>$('sum').hidden=true}
+function summary(x,note){
+ const rows=[['Fahrzeit',dur(x.s)],['Strecke',com(x.km,2)+' km'],['Watt im Mittel',x.w],['Watt maximal',x.wmax],
+  ['Puls im Mittel',x.h||'–'],['Puls maximal',x.hmax||'–'],['kcal (ca.)',x.kcal],
+  ['Zeit über Pulsgrenze',x.lim&&x.h?dur(x.over):'–'],['Watt je Puls',x.eff?com(x.eff,2):'ab 10 min mit Puls']];
+ panel(`<h1>Zusammenfassung</h1><p>${note}</p><table>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><div class="r"><button id="sx">TCX speichern</button></div>`);
+ $('sx').onclick=()=>$('save').click();
+}
+$('end').onclick=()=>{
+ if(!log.length||!confirm('Fahrt beenden?'))return;
+ running=false;done=true;view(false);say('Fahrt beendet');
+ const x=stats();let note='Demo: nicht im Verlauf gespeichert.';
+ if(!demo)try{localStorage.hist=JSON.stringify([...history_(),x].slice(-200));note='Im Verlauf gespeichert.'}catch(e){note='Verlauf konnte nicht gespeichert werden.'}
+ store();summary(x,note);draw();sendSim();
+};
+$('hist').onclick=()=>{
+ const all=history_(),mon=new Date();mon.setHours(0,0,0,0);mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
+ const wk=all.filter(x=>new Date(x.date)>=mon),sum=k=>wk.reduce((a,x)=>a+x[k],0);
+ panel(`<h1>Verlauf</h1><p>Diese Woche: ${wk.length} Fahrten, ${dur(sum('s'))}, ${com(sum('km'),1)} km, ${sum('kcal')} kcal</p>`+
+ (all.length?`<table><tr><th>Datum</th><th>Zeit</th><th>Watt</th><th>Puls</th><th>kcal</th><th>W/Puls</th></tr>${[...all].reverse().map(x=>`<tr><td>${new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}</td><td>${dur(x.s)}</td><td>${x.w}</td><td>${x.h||'–'}</td><td>${x.kcal}</td><td>${x.eff?com(x.eff,2):'–'}</td></tr>`).join('')}</table><div class="r"><button id="wipe">Verlauf löschen</button></div>`:'<p>Noch keine beendete Fahrt.</p>'));
+ if(all.length)$('wipe').onclick=()=>{if(confirm('Den ganzen Verlauf löschen?')){delete localStorage.hist;$('sum').hidden=true}};
+};
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 // Neue Strecke beginnt ab hier, Werte und Vorsprung bleiben
 $('course').onchange=()=>{base=dist;store();draw()};
 $('neu').onclick=()=>{if(!log.length||confirm('Aktuelle Fahrt wirklich löschen?'))reset()};
@@ -266,9 +355,9 @@ function showProg(){
  fields.forEach((_,i)=>$('p'+i).value=v[i]??'');
 }
 $('prog').value=presets[localStorage.prog]?localStorage.prog:'';showProg();
-$('prog').onchange=()=>{localStorage.prog=$('prog').value;showProg();progStart=time;lastBlock=-1;grace=40;off=0;draw()};
+$('prog').onchange=()=>{localStorage.prog=$('prog').value;showProg();progAdj=0;progStart=time;lastBlock=-1;grace=40;off=0;draw()};
 fields.forEach((_,i)=>$('p'+i).onchange=()=>{saved[$('prog').value]=fields.map((_,j)=>val(j));localStorage.progs=JSON.stringify(saved);grace=40;off=0;draw()});
 for(const k of['zp','zmax','voice']){if(localStorage[k]!==undefined)$(k).value=localStorage[k];$(k).onchange=()=>{localStorage[k]=$(k).value;hrW=0;hrWait=0;warned=false;grace=40;off=0;draw()}}
-try{const o=JSON.parse(localStorage.ride||'null');if(o&&o.log.length){({dist,time,ghost,gv}=o);base=o.base||0;progStart=o.progStart||0;hrW=o.hrW||0;if(o.prog!==undefined&&o.prog===$('prog').value)lastBlock=block()?.i??-1;$('course').value=o.course;log=o.log.map(p=>({...p,t:new Date(p.t)}));$('msg').textContent='Letzte Fahrt wiederhergestellt. Weiterfahren, speichern oder Neue Fahrt.'}}catch(e){}
+try{const o=JSON.parse(localStorage.ride||'null');if(o&&o.log.length){({dist,time,ghost,gv}=o);base=o.base||0;done=!!o.done;progAdj=o.progAdj||0;progStart=o.progStart||0;hrW=o.hrW||0;if(o.prog!==undefined&&o.prog===$('prog').value)lastBlock=block()?.i??-1;$('course').value=o.course;log=o.log.map(p=>({...p,t:new Date(p.t)}));$('msg').textContent='Letzte Fahrt wiederhergestellt. Weiterfahren, speichern oder Neue Fahrt.'}}catch(e){}
 setInterval(tick,500);setInterval(sendSim,1000);draw();
 </script></body></html>
