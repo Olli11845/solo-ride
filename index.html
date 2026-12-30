@@ -36,12 +36,14 @@ label{font-size:13px;color:#8fa0b5;flex:1}
 <div class="t"><small>km</small><b id="d">0.00</b></div>
 <div class="t"><small>Zeit</small><b id="z">0:00</b></div>
 <div class="t"><small>Restzeit</small><b id="rest">–</b></div>
+<div class="t"><small>kcal (ca.)</small><b id="kcal">0</b></div>
 <div class="t"><small>Gang</small><b id="gn">12</b></div>
 <div class="t"><small>Vorsprung m</small><b id="gap">0</b></div>
 </div>
 <canvas id="cv" width="600" height="140"></canvas>
 <div class="r"><button class="gear" id="down">− leichter</button><button class="gear" id="up">+ schwerer</button></div>
 <div class="r"><button id="pause">Start / Pause</button><button id="save">Fahrt speichern (TCX)</button></div>
+<div class="r"><button id="neu">Neue Fahrt (Werte löschen)</button></div>
 <script>
 const $=id=>document.getElementById(id);
 // [Länge m, Steigung %]
@@ -72,7 +74,15 @@ function watch(){
  off++;
  if(off>=10&&(off-10)%10===0){const low=power<t;beep(low?440:990,low?2:3);$('msg').textContent=low?'Zu wenig Watt: gleichmäßig weitertreten.':'Zu viel Watt: ruhiger treten.'}
 }
+const kcal=()=>Math.round(log.reduce((a,p)=>a+p.p,0)/1000);
+function store(){try{localStorage.ride=JSON.stringify({dist,time,ghost,gv,course:$('course').value,log})}catch(e){}}
+function reset(){dist=ghost=time=speed=gv=0;running=false;log=[];ended=false;off=0;delete localStorage.ride;draw()}
+let seen=0,lock=null;
+const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)store();else if(running)awake()});
 function tick(){
+ // Keine Daten vom Trainer seit 3 s: nicht den letzten Wert weiterführen
+ if(cp&&!demo&&Date.now()-seen>3000){power=0;cad=0}
  if(!running){draw();return}
  if(demo){power=Math.round(160+30*Math.sin(time/9));cad=85;hr=120+Math.round(8*Math.sin(time/15))}
  const g=grade(dist);
@@ -82,7 +92,8 @@ function tick(){
  const lim=+$('min').value*60;
  if(lim&&!ended&&time>=lim){ended=true;running=false;off=0;beep(660,5);$('msg').textContent='Timer abgelaufen. Locker ausfahren und Fahrt speichern.'}
  if(time%1===0)log.push({t:new Date(),d:dist,v:speed,p:power,c:cad,h:hr});
- if(dist>=total()){running=false;$('msg').textContent='Ziel! '+(dist>=ghost?'Gegner geschlagen.':'Der Gegner war schneller.')}
+ if(time%5===0||!running)store();
+ if(dist>=total()){running=false;store();$('msg').textContent='Ziel! '+(dist>=ghost?'Gegner geschlagen.':'Der Gegner war schneller.')}
  draw();
 }
 function draw(){
@@ -91,6 +102,7 @@ function draw(){
  const lim_=+$('min').value*60,re=Math.max(0,Math.ceil(lim_-time));
  $('rest').textContent=lim_?Math.floor(re/60)+':'+String(re%60).padStart(2,'0'):'–';
  $('w').parentElement.style.background=running&&off>=10?'#a8261b':'';
+ $('kcal').textContent=kcal();
  $('w').textContent=power;$('c').textContent=Math.round(cad);
  $('v').textContent=(speed*3.6).toFixed(1);$('s').textContent=grade(dist).toFixed(1);
  $('d').textContent=(dist/1000).toFixed(2);
@@ -117,7 +129,7 @@ async function sendSim(){
  busy=false;
 }
 // FTMS Indoor Bike Data
-function onData(e){
+function onData(e){seen=Date.now();
  const d=e.target.value,f=d.getUint16(0,true);let i=2;
  if(!(f&1))i+=2; if(f&2)i+=2;
  if(f&4){cad=d.getUint16(i,true)/2;i+=2} if(f&8)i+=2;
@@ -153,16 +165,18 @@ for(const k of['erg','max']){$(k).value=localStorage[k]||'';$(k).onchange=()=>{g
 $('demo').onclick=()=>{audio();demo=true;running=true;$('msg').textContent='Demo läuft mit erfundenen Werten.'};
 $('snd').onclick=()=>{audio();beep(660,2)};
 $('min').value=localStorage.min||'';$('min').onchange=()=>{localStorage.min=$('min').value;ended=false;draw()};
-$('pause').onclick=()=>{audio();running=!running;grace=40;off=0;navigator.wakeLock?.request('screen').catch(()=>{})};
+$('pause').onclick=()=>{audio();running=!running;grace=40;off=0;if(running)awake();else store()};
 $('up').onclick=()=>{gear=Math.min(24,gear+1);draw();sendSim()};
 $('down').onclick=()=>{gear=Math.max(1,gear-1);draw();sendSim()};
-$('course').onchange=()=>{dist=ghost=time=speed=gv=0;running=false;log=[];ended=false;off=0;draw()};
+$('course').onchange=()=>reset();
+$('neu').onclick=()=>{if(!log.length||confirm('Aktuelle Fahrt wirklich löschen?'))reset()};
+try{const o=JSON.parse(localStorage.ride||'null');if(o&&o.log.length){({dist,time,ghost,gv}=o);$('course').value=o.course;log=o.log.map(p=>({...p,t:new Date(p.t)}));ended=!!+localStorage.min&&time>=localStorage.min*60;$('msg').textContent='Letzte Fahrt wiederhergestellt. Weiterfahren, speichern oder Neue Fahrt.'}}catch(e){}
 $('kg').value=localStorage.kg||80;$('kg').onchange=()=>localStorage.kg=$('kg').value;
 $('save').onclick=()=>{
  if(!log.length){$('msg').textContent='Noch keine Daten.';return}
  const pts=log.map(p=>`<Trackpoint><Time>${p.t.toISOString()}</Time><DistanceMeters>${p.d.toFixed(1)}</DistanceMeters>${p.h?`<HeartRateBpm><Value>${p.h}</Value></HeartRateBpm>`:''}<Cadence>${Math.min(254,Math.round(p.c))}</Cadence><Extensions><TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Speed>${p.v.toFixed(2)}</Speed><Watts>${p.p}</Watts></TPX></Extensions></Trackpoint>`).join('');
  const s=log[0].t.toISOString();
- const xml=`<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>${s}</Id><Lap StartTime="${s}"><TotalTimeSeconds>${log.length}</TotalTimeSeconds><DistanceMeters>${log.at(-1).d.toFixed(1)}</DistanceMeters><Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${pts}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+ const xml=`<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>${s}</Id><Lap StartTime="${s}"><TotalTimeSeconds>${log.length}</TotalTimeSeconds><DistanceMeters>${log.at(-1).d.toFixed(1)}</DistanceMeters><Calories>${kcal()}</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${pts}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml]));a.download='ride-'+s.slice(0,10)+'.tcx';a.click();
 };
 setInterval(tick,500);setInterval(sendSim,1000);draw();
