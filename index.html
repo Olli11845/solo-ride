@@ -20,10 +20,14 @@ label{font-size:13px;color:#8fa0b5;flex:1}
 <div class="r"><label>Fahrer kg<input id="kg" type="number" value="80"></label>
 <label>Gegner Watt<input id="pw" type="number" value="150"></label>
 <label>Strecke<select id="course"><option value="0">Flach 10 km</option><option value="1" selected>Hügel 15 km</option><option value="2">Berg 8 km</option></select></label></div>
+<div class="r"><label>Zielwatt (leer = Strecke)<input id="erg" type="number" inputmode="numeric"></label>
+<label>Pulsgrenze<input id="max" type="number" inputmode="numeric"></label></div>
+<div class="r"><button id="hrcon">Puls verbinden</button></div>
 <div class="r"><button id="con" class="p">Trainer verbinden</button><button id="demo">Demo</button></div>
 <div id="msg"></div>
 <div class="g">
 <div class="t"><small>Watt</small><b id="w">0</b></div>
+<div class="t" id="hrbox"><small>Puls</small><b id="hr">–</b></div>
 <div class="t"><small>Trittfrequenz</small><b id="c">0</b></div>
 <div class="t"><small>km/h (berechnet)</small><b id="v">0.0</b></div>
 <div class="t"><small>Steigung %</small><b id="s">0.0</b></div>
@@ -42,7 +46,7 @@ const courses=[
  [[10000,0]],
  [[2000,0],[1500,3],[1000,-2],[2000,1],[1000,5],[1500,-3],[2000,0],[1000,4],[1000,-2],[2000,0]],
  [[1000,0],[2000,3],[1500,5],[1000,2],[2000,6],[500,0]]];
-let power=0,cad=0,speed=0,dist=0,time=0,ghost=0,gear=12,running=false,demo=false,cp=null,busy=false,log=[];
+let power=0,cad=0,speed=0,dist=0,time=0,ghost=0,gear=12,running=false,demo=false,hr=0,cp=null,busy=false,log=[];
 const course=()=>courses[+$('course').value];
 const total=()=>course().reduce((a,s)=>a+s[0],0);
 function grade(x){for(const[l,g]of course()){if(x<l)return g;x-=l}return 0}
@@ -55,15 +59,17 @@ function step(v,p,g,dt){
 let gv=0;
 function tick(){
  if(!running){draw();return}
- if(demo){power=Math.round(160+30*Math.sin(time/9));cad=85}
+ if(demo){power=Math.round(160+30*Math.sin(time/9));cad=85;hr=120+Math.round(8*Math.sin(time/15))}
  const g=grade(dist);
  speed=step(speed,power,g,0.5); gv=step(gv,+$('pw').value||0,grade(ghost),0.5);
  dist+=speed*0.5; ghost+=gv*0.5; time+=0.5;
- if(time%1===0)log.push({t:new Date(),d:dist,v:speed,p:power,c:cad});
+ if(time%1===0)log.push({t:new Date(),d:dist,v:speed,p:power,c:cad,h:hr});
  if(dist>=total()){running=false;$('msg').textContent='Ziel! '+(dist>=ghost?'Gegner geschlagen.':'Der Gegner war schneller.')}
  draw();
 }
 function draw(){
+ const hi_=+$('max').value&&hr>+$('max').value;
+ $('hr').textContent=hr||'–';$('hrbox').style.background=hi_?'#a8261b':'';
  $('w').textContent=power;$('c').textContent=Math.round(cad);
  $('v').textContent=(speed*3.6).toFixed(1);$('s').textContent=grade(dist).toFixed(1);
  $('d').textContent=(dist/1000).toFixed(2);
@@ -81,8 +87,11 @@ function draw(){
 async function sendSim(){
  if(!cp||busy)return;busy=true;
  const g=Math.max(-8,Math.min(12,(running?grade(dist):0)+(gear-12)*0.8));
- const b=new DataView(new ArrayBuffer(7));
- b.setUint8(0,0x11);b.setInt16(1,0,true);b.setInt16(3,Math.round(g*100),true);b.setUint8(5,40);b.setUint8(6,51);
+ const t=+$('erg').value;
+ let b;
+ if(running&&t>0){b=new DataView(new ArrayBuffer(3));b.setUint8(0,0x05);b.setInt16(1,Math.min(600,t),true)}
+ else{b=new DataView(new ArrayBuffer(7));
+ b.setUint8(0,0x11);b.setInt16(1,0,true);b.setInt16(3,Math.round(g*100),true);b.setUint8(5,40);b.setUint8(6,51)}
  try{await cp.writeValueWithResponse(b.buffer)}catch(e){$('msg').textContent='Widerstand nicht gesetzt: '+e.message}
  busy=false;
 }
@@ -107,6 +116,19 @@ $('con').onclick=async()=>{
   dev.addEventListener('gattserverdisconnected',()=>{cp=null;running=false;power=cad=0;$('msg').textContent='Verbindung getrennt.'});
  }catch(e){$('msg').textContent='Verbindung fehlgeschlagen: '+e.message}
 };
+$('hrcon').onclick=async()=>{
+ if(!navigator.bluetooth){$('msg').textContent='Dieser Browser kann kein Bluetooth.';return}
+ try{
+  const dev=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+  const srv=await (await dev.gatt.connect()).getPrimaryService('heart_rate');
+  const ch=await srv.getCharacteristic('heart_rate_measurement');
+  ch.addEventListener('characteristicvaluechanged',e=>{const d=e.target.value;hr=d.getUint8(0)&1?d.getUint16(1,true):d.getUint8(1);draw()});
+  await ch.startNotifications();
+  $('msg').textContent='Puls verbunden: '+dev.name;
+  dev.addEventListener('gattserverdisconnected',()=>{hr=0;$('msg').textContent='Puls getrennt.';draw()});
+ }catch(e){$('msg').textContent='Puls nicht verbunden: '+e.message}
+};
+for(const k of['erg','max']){$(k).value=localStorage[k]||'';$(k).onchange=()=>{localStorage[k]=$(k).value;draw()}}
 $('demo').onclick=()=>{demo=true;running=true;$('msg').textContent='Demo läuft mit erfundenen Werten.'};
 $('pause').onclick=()=>{running=!running;navigator.wakeLock?.request('screen').catch(()=>{})};
 $('up').onclick=()=>{gear=Math.min(24,gear+1);draw();sendSim()};
@@ -115,7 +137,7 @@ $('course').onchange=()=>{dist=ghost=time=speed=gv=0;running=false;log=[];draw()
 $('kg').value=localStorage.kg||80;$('kg').onchange=()=>localStorage.kg=$('kg').value;
 $('save').onclick=()=>{
  if(!log.length){$('msg').textContent='Noch keine Daten.';return}
- const pts=log.map(p=>`<Trackpoint><Time>${p.t.toISOString()}</Time><DistanceMeters>${p.d.toFixed(1)}</DistanceMeters><Cadence>${Math.min(254,Math.round(p.c))}</Cadence><Extensions><TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Speed>${p.v.toFixed(2)}</Speed><Watts>${p.p}</Watts></TPX></Extensions></Trackpoint>`).join('');
+ const pts=log.map(p=>`<Trackpoint><Time>${p.t.toISOString()}</Time><DistanceMeters>${p.d.toFixed(1)}</DistanceMeters>${p.h?`<HeartRateBpm><Value>${p.h}</Value></HeartRateBpm>`:''}<Cadence>${Math.min(254,Math.round(p.c))}</Cadence><Extensions><TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Speed>${p.v.toFixed(2)}</Speed><Watts>${p.p}</Watts></TPX></Extensions></Trackpoint>`).join('');
  const s=log[0].t.toISOString();
  const xml=`<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>${s}</Id><Lap StartTime="${s}"><TotalTimeSeconds>${log.length}</TotalTimeSeconds><DistanceMeters>${log.at(-1).d.toFixed(1)}</DistanceMeters><Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${pts}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml]));a.download='ride-'+s.slice(0,10)+'.tcx';a.click();
