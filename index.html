@@ -22,6 +22,8 @@ label{font-size:13px;color:#8fa0b5;flex:1}
 <label>Strecke<select id="course"><option value="0">Flach 10 km</option><option value="1" selected>Hügel 15 km</option><option value="2">Berg 8 km</option></select></label></div>
 <div class="r"><label>Zielwatt (leer = Strecke)<input id="erg" type="number" inputmode="numeric"></label>
 <label>Pulsgrenze<input id="max" type="number" inputmode="numeric"></label></div>
+<div class="r"><label>Timer Minuten (leer = aus)<input id="min" type="number" inputmode="numeric"></label>
+<button id="snd">Ton testen</button></div>
 <div class="r"><button id="hrcon">Puls verbinden</button></div>
 <div class="r"><button id="con" class="p">Trainer verbinden</button><button id="demo">Demo</button></div>
 <div id="msg"></div>
@@ -33,6 +35,7 @@ label{font-size:13px;color:#8fa0b5;flex:1}
 <div class="t"><small>Steigung %</small><b id="s">0.0</b></div>
 <div class="t"><small>km</small><b id="d">0.00</b></div>
 <div class="t"><small>Zeit</small><b id="z">0:00</b></div>
+<div class="t"><small>Restzeit</small><b id="rest">–</b></div>
 <div class="t"><small>Gang</small><b id="gn">12</b></div>
 <div class="t"><small>Vorsprung m</small><b id="gap">0</b></div>
 </div>
@@ -57,12 +60,27 @@ function step(v,p,g,dt){
  return Math.max(0,Math.min(25,v+(p*0.97/vv-res)/m*dt));
 }
 let gv=0;
+// Töne: AudioContext darf erst nach einem Antippen starten
+let ac=null,off=0,grace=40,ended=false;
+function audio(){ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}
+function beep(f,n){if(!ac)return;for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*0.3;o.frequency.value=f;g.gain.value=0.4;o.connect(g).connect(ac.destination);o.start(t);o.stop(t+0.18)}navigator.vibrate?.(200*n)}
+// Warnung, wenn die Zielwatt 5 s lang um mehr als 10 % (mind. 10 W) verfehlt werden
+function watch(){
+ const t=+$('erg').value;
+ if(!t||grace>0){grace=Math.max(0,grace-1);off=0;return}
+ if(Math.abs(power-t)<=Math.max(10,t*0.1)){off=0;return}
+ off++;
+ if(off>=10&&(off-10)%10===0){const low=power<t;beep(low?440:990,low?2:3);$('msg').textContent=low?'Zu wenig Watt: gleichmäßig weitertreten.':'Zu viel Watt: ruhiger treten.'}
+}
 function tick(){
  if(!running){draw();return}
  if(demo){power=Math.round(160+30*Math.sin(time/9));cad=85;hr=120+Math.round(8*Math.sin(time/15))}
  const g=grade(dist);
  speed=step(speed,power,g,0.5); gv=step(gv,+$('pw').value||0,grade(ghost),0.5);
  dist+=speed*0.5; ghost+=gv*0.5; time+=0.5;
+ watch();
+ const lim=+$('min').value*60;
+ if(lim&&!ended&&time>=lim){ended=true;running=false;off=0;beep(660,5);$('msg').textContent='Timer abgelaufen. Locker ausfahren und Fahrt speichern.'}
  if(time%1===0)log.push({t:new Date(),d:dist,v:speed,p:power,c:cad,h:hr});
  if(dist>=total()){running=false;$('msg').textContent='Ziel! '+(dist>=ghost?'Gegner geschlagen.':'Der Gegner war schneller.')}
  draw();
@@ -70,6 +88,9 @@ function tick(){
 function draw(){
  const hi_=+$('max').value&&hr>+$('max').value;
  $('hr').textContent=hr||'–';$('hrbox').style.background=hi_?'#a8261b':'';
+ const lim_=+$('min').value*60,re=Math.max(0,Math.ceil(lim_-time));
+ $('rest').textContent=lim_?Math.floor(re/60)+':'+String(re%60).padStart(2,'0'):'–';
+ $('w').parentElement.style.background=running&&off>=10?'#a8261b':'';
  $('w').textContent=power;$('c').textContent=Math.round(cad);
  $('v').textContent=(speed*3.6).toFixed(1);$('s').textContent=grade(dist).toFixed(1);
  $('d').textContent=(dist/1000).toFixed(2);
@@ -128,12 +149,14 @@ $('hrcon').onclick=async()=>{
   dev.addEventListener('gattserverdisconnected',()=>{hr=0;$('msg').textContent='Puls getrennt.';draw()});
  }catch(e){$('msg').textContent='Puls nicht verbunden: '+e.message}
 };
-for(const k of['erg','max']){$(k).value=localStorage[k]||'';$(k).onchange=()=>{localStorage[k]=$(k).value;draw()}}
-$('demo').onclick=()=>{demo=true;running=true;$('msg').textContent='Demo läuft mit erfundenen Werten.'};
-$('pause').onclick=()=>{running=!running;navigator.wakeLock?.request('screen').catch(()=>{})};
+for(const k of['erg','max']){$(k).value=localStorage[k]||'';$(k).onchange=()=>{grace=40;off=0;localStorage[k]=$(k).value;draw()}}
+$('demo').onclick=()=>{audio();demo=true;running=true;$('msg').textContent='Demo läuft mit erfundenen Werten.'};
+$('snd').onclick=()=>{audio();beep(660,2)};
+$('min').value=localStorage.min||'';$('min').onchange=()=>{localStorage.min=$('min').value;ended=false;draw()};
+$('pause').onclick=()=>{audio();running=!running;grace=40;off=0;navigator.wakeLock?.request('screen').catch(()=>{})};
 $('up').onclick=()=>{gear=Math.min(24,gear+1);draw();sendSim()};
 $('down').onclick=()=>{gear=Math.max(1,gear-1);draw();sendSim()};
-$('course').onchange=()=>{dist=ghost=time=speed=gv=0;running=false;log=[];draw()};
+$('course').onchange=()=>{dist=ghost=time=speed=gv=0;running=false;log=[];ended=false;off=0;draw()};
 $('kg').value=localStorage.kg||80;$('kg').onchange=()=>localStorage.kg=$('kg').value;
 $('save').onclick=()=>{
  if(!log.length){$('msg').textContent='Noch keine Daten.';return}
